@@ -33,9 +33,10 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
   func userNotificationCenter(
     _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
   ) async {
-    if let aid = response.notification.request.content.userInfo["assignment_id"] as? String {
+    let info = response.notification.request.content.userInfo
+    let aid = info["assignment_id"] as? String
+    if aid != nil || info["destination"] as? String == "news" {
       UserDefaults.standard.set(aid, forKey: "notification-assignment")
-      let info = response.notification.request.content.userInfo
       UserDefaults.standard.set(info["destination"] as? String, forKey: "notification-destination")
       UserDefaults.standard.set(info["recipient"] as? String, forKey: "notification-recipient")
       await MainActor.run {

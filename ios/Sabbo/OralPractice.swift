@@ -109,6 +109,14 @@ final class OralPractice: NSObject, ObservableObject, AVAudioRecorderDelegate {
     notice = nil
   }
 
+  func beginTest() { cardID = "test" }
+
+  func endTest() {
+    discardCapture()
+    cardID = nil
+    try? FileManager.default.removeItem(at: Self.folder(folderID))
+  }
+
   private func recordingURL(_ name: String) -> URL {
     Self.folder(folderID).appendingPathComponent(name).appendingPathExtension("caf")
   }

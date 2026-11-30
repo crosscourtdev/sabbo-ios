@@ -48,6 +48,24 @@ struct Draft: Codable {
   let body: String
   let assisted: Int
 }
+struct ExamStreakGoal: Codable {
+  let phase: String
+  let oral_count: Int
+  let daily_done: Bool
+  let speech_verified_at: String?
+
+  var summary: String {
+    switch phase {
+    case "active":
+      if daily_done && oral_count >= 3 { return "Dagens streak er sikret" }
+      return "Dagens oppgave " + (daily_done ? "✓" : "○") + " · Øving \(min(3, oral_count)) av 3"
+    case "frozen": return "Streaken er fryst"
+    case "pending": return "Test mikrofonen før Øving teller for streaken"
+    default: return "Øving teller for streaken fra i morgen"
+    }
+  }
+}
+
 struct Streak: Codable, Identifiable {
   var id: String { user_id }
   let user_id: String
@@ -58,6 +76,7 @@ struct Streak: Codable, Identifiable {
   let week_days: Int
   let days: [String]
   var epoch: String? = nil
+  var exam_goal: ExamStreakGoal? = nil
 }
 struct Today: Codable, Identifiable {
   var id: String { assignment.id }

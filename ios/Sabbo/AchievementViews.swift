@@ -58,7 +58,8 @@ struct HomeCounters: View {
   /// The flame is dim until today's session is delivered and wiggles from 18:00 while a streak is at risk.
   private var flame: FlameState {
     guard let streak = model.ownStreak else { return .none }
-    if streak.completed_today || model.hasSubmitted { return .lit }
+    if streak.exam_goal?.phase == "frozen" { return .none }
+    if streak.completed_today || (streak.exam_goal?.phase != "active" && model.hasSubmitted) { return .lit }
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = StudyText.oslo
     return streak.current > 0 && calendar.component(.hour, from: model.bonusNow) >= 18 ? .atRisk : .waiting
