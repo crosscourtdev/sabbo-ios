@@ -6,6 +6,7 @@ struct SabboRoot: View {
   @Environment(\.scenePhase) private var scenePhase
   @State private var question = false
   @State private var reviewLogin = false
+  @State private var pushNews = false
   @State private var notificationDay: Today?
   var body: some View {
     Group {
@@ -24,6 +25,7 @@ struct SabboRoot: View {
       }
     }
     .sheet(isPresented: $model.showBonus) { BonusRoundView().id(model.bonusPresentationID) }
+    .sheet(isPresented: $pushNews) { NewsView() }
     .sheet(isPresented: $reviewLogin) { ReviewLoginView() }
     .sheet(item: $model.reward) { reward in
       StreakRewardView(presentation: reward).onAppear { model.rewardShown(reward) }
@@ -121,15 +123,22 @@ struct SabboRoot: View {
     #endif
   }
   private func resumeNotification() {
-    guard model.session != nil,
-      let aid = UserDefaults.standard.string(forKey: "notification-assignment")
-    else { return }
+    guard model.session != nil else { return }
     let target = UserDefaults.standard.string(forKey: "notification-destination")
     let recipient = UserDefaults.standard.string(forKey: "notification-recipient")
     guard recipient == nil || recipient == model.session?.user_id else {
+      UserDefaults.standard.removeObject(forKey: "notification-destination")
       UserDefaults.standard.removeObject(forKey: "notification-assignment")
       return
     }
+    if target == "news" || target == "exam" {
+      UserDefaults.standard.removeObject(forKey: "notification-destination")
+      UserDefaults.standard.removeObject(forKey: "notification-assignment")
+      if target == "news" { model.selectedTab = "today"; pushNews = true }
+      else { model.selectedTab = "exam" }
+      return
+    }
+    guard let aid = UserDefaults.standard.string(forKey: "notification-assignment") else { return }
     Task {
       do {
         let day: Today = try await model.api.get("/assignments/" + aid)
@@ -213,6 +222,10 @@ struct TodayView: View {
         ClientUpdateNotice()
         if let t = model.local.today {
           HomeCounters(openWardrobe: { destination = .wardrobe }, openCollection: { destination = .collection($0) }, openNews: { destination = .news })
+          if let goal = model.ownStreak?.exam_goal {
+            Label(goal.summary, systemImage: goal.phase == "frozen" ? "snowflake" : "flame")
+              .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+          }
           VStack(alignment: .leading, spacing: 20) {
             HStack {
               SubjectPill(id: t.question.subject_id)
@@ -533,6 +546,12 @@ struct AdministrationView: View {
   var body: some View {
     Form {
       if [ClientProfile.ownerID, "reviewer"].contains(model.session?.user_id ?? "") {
+        if let learner = model.local.progress?.people.first(where: { $0.id == ClientProfile.learnerID }),
+           let goal = learner.streak.exam_goal {
+          Section("Muntlig øving") {
+            LabeledContent("Tale testet", value: goal.speech_verified_at.map(StudyText.timestamp) ?? "Ikke bekreftet")
+          }
+        }
         Section("Redaktør") { NavigationLink("Oppgavebibliotek") { QuestionLibraryView() } }
         Section("Neste fag") {
           ForEach(model.local.subjects.filter { ["psyc", "samf"].contains($0.id) }) { s in

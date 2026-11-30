@@ -41,6 +41,7 @@ struct ExamPractice: View {
   @State private var busy = false
   @State private var message: String?
   @State private var confirmSkip = false
+  @State private var micTest = false
 
   var body: some View {
     ScrollView {
@@ -73,6 +74,7 @@ struct ExamPractice: View {
           .background(.regularMaterial)
         }
       }
+      .sheet(isPresented: $micTest) { SpeechCheckView() }
       .navigationTitle("Øving")
       .toolbar {
         if let round, round.oral, round.card == nil {
@@ -128,6 +130,11 @@ struct ExamPractice: View {
       }
       .task {
         #if DEBUG
+        if model.testing && ProcessInfo.processInfo.environment["SABBO_SPEECH_CHECK_FIXTURE"] == "1" {
+          round = ExamRound(title: "Muntlig", oral: true, card: nil, history: [], previous_history: [],
+                            milestones: [], available: true, conflict: false, practiced: 0, total: 3)
+          return
+        }
         if model.testing && ProcessInfo.processInfo.environment["SABBO_ORAL_LAYOUT_FIXTURE"] == "1" {
           let question = Question(id: "oral-layout", version: 1, subject_id: "sample", goal_ids: [],
             prompt: "Hva er kildene uenige om?",
@@ -322,11 +329,14 @@ struct ExamPractice: View {
         .foregroundStyle(.secondary)
       if !round.oral { streakProgress(round) }
     }
+    if round.oral, let goal = model.ownStreak?.exam_goal, goal.phase == "active" {
+      Label(goal.summary, systemImage: "flame").font(.subheadline).foregroundStyle(.secondary)
+    }
     if !pending && !failed {
       if round.oral && !OralPractice.isPhone {
         Text("Åpne Øving på iPhone for å svare muntlig.").foregroundStyle(.secondary)
       } else if round.available {
-        Button(last == nil ? "Start øving" : "Neste oppgave") { Task {
+        Button(model.ownStreak?.exam_goal?.phase == "active" && model.ownStreak?.exam_goal?.oral_count == 2 ? "Start siste øving" : (last == nil ? "Start øving" : "Neste oppgave")) { Task {
           guard !preparing else { return }
           preparing = true
           defer { preparing = false }
@@ -339,6 +349,10 @@ struct ExamPractice: View {
       } else {
         Text("Ingen nye oppgaver akkurat nå.").foregroundStyle(.secondary)
       }
+    }
+    if round.oral && OralPractice.isPhone {
+      Button { micTest = true } label: { Label("Test mikrofon", systemImage: "mic.badge.plus") }
+        .disabled(preparing || busy)
     }
     if !round.oral {
       Text("\(round.practiced) av \(round.total) oppgaver øvd").font(.footnote).foregroundStyle(.secondary)
@@ -451,7 +465,7 @@ struct ExamPractice: View {
       let refreshRewards = !earned.isEmpty && earned != round?.milestones.filter(\.earned).map(\.threshold)
       round = next
       message = next.conflict ? "En annen enhet lagret svaret først. Det lagrede svaret vises her." : nil
-      if refreshRewards { await model.refreshProgress() }
+      if refreshRewards || action == "submit" { await model.refreshProgress() }
     } catch {
       if !Task.isCancelled { message = "Kunne ikke synkronisere eksamensøkten." }
     }
@@ -508,5 +522,70 @@ final class PracticeDanceImageView: UIImageView {
     super.didMoveToWindow()
     if window == nil { stopAnimating() }
     else if animationImages != nil { startAnimating() }
+  }
+}
+
+private struct SpeechCheckView: View {
+  @EnvironmentObject var model: AppModel
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.scenePhase) private var scenePhase
+  @StateObject private var speech = OralPractice()
+  @State private var busy = false
+  @State private var visible = false
+  @State private var error: String?
+
+  var body: some View {
+    NavigationStack {
+      List {
+        Section {
+          switch speech.phase {
+          case .idle:
+            Button(speech.takes.isEmpty ? "Ta opp en setning" : "Ta opp på nytt") {
+              Task {
+                busy = true
+                defer { busy = false }
+                if await speech.prepare(), visible, scenePhase == .active {
+                  speech.record(until: Date().addingTimeInterval(15))
+                }
+              }
+            }.disabled(busy)
+          case .recording:
+            Button("Stopp opptaket") { speech.stop() }
+          case .transcribing:
+            ProgressView("Gjør opptaket om til tekst")
+          }
+        } footer: { Text("Si en kort setning på norsk. Bare bekreftelsen deles.") }
+        if let notice = speech.notice {
+          Section {
+            Text(notice)
+            if let url = URL(string: UIApplication.openSettingsURLString) {
+              Link("Åpne Innstillinger", destination: url)
+            }
+          }
+        }
+        if let text = speech.takes.last, speech.phase == .idle {
+          Section("Ble dette riktig?") {
+            Text(text)
+            Button("Ja, teksten stemmer") {
+              Task {
+                busy = true
+                defer { busy = false }
+                do {
+                  let _: [String: Bool] = try await model.api.send("/exam/practice/speech-check", body: [:])
+                  await model.refreshProgress()
+                  dismiss()
+                } catch { self.error = "Kunne ikke lagre bekreftelsen. Prøv igjen." }
+              }
+            }.disabled(busy)
+          }
+        }
+        if let error { Text(error) }
+      }
+      .navigationTitle("Test mikrofon")
+      .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Lukk") { dismiss() } } }
+    }
+    .onAppear { visible = true; speech.beginTest() }
+    .onDisappear { visible = false; speech.endTest() }
+    .onChange(of: scenePhase) { _, phase in if phase == .background { speech.stop() } }
   }
 }

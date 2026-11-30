@@ -33,6 +33,22 @@ final class StudyFlowTests: XCTestCase {
 
 final class ResultFlowTests: XCTestCase {
   #if !targetEnvironment(macCatalyst)
+  func testMicrophoneCheckOpensWithoutStartingAnExam() {
+    let app = XCUIApplication()
+    app.launchEnvironment["SABBO_UI_TEST"] = "1"
+    app.launchEnvironment["SABBO_SPEECH_CHECK_FIXTURE"] = "1"
+    app.launch()
+    app.tabBars.buttons["Øving"].tap()
+    let test = app.buttons["Test mikrofon"]
+    XCTAssertTrue(test.waitForExistence(timeout: 8))
+    test.tap()
+    XCTAssertTrue(app.buttons["Ta opp en setning"].waitForExistence(timeout: 5))
+    let image = XCTAttachment(screenshot: app.screenshot())
+    image.name = "Speech check"; image.lifetime = .keepAlways; add(image)
+    app.buttons["Lukk"].tap()
+    XCTAssertTrue(app.buttons["Start øving"].waitForExistence(timeout: 5))
+  }
+
   func testOralMicrophoneStaysVisibleBesideLongExamMaterial() {
     let app = XCUIApplication()
     app.launchEnvironment["SABBO_UI_TEST"] = "1"
